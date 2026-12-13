@@ -266,6 +266,7 @@ func (s *Session) page(ctx context.Context, name string) (string, error) {
 // get fetches a page; query, when set, is the raw query string, and
 // authorize sends it as Basic authorization too, the login's shape.
 func (s *Session) get(ctx context.Context, name, query string, authorize bool) (string, error) {
+	// #nosec G125 -- name is one of this file's page constants, written above, and never a caller's.
 	target := s.base.JoinPath(name)
 	target.RawQuery = query
 
