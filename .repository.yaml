@@ -1,0 +1,11 @@
+description: "A Go library and command for the Arris SURFboard SB8200 cable modem, read over the LAN from its admin page: channels, signal levels, error counts, product information and the event log"
+topics:
+  - arris
+  - cable-modem
+  - cli
+  - docsis
+  - go
+  - golang
+  - monitoring
+  - sb8200
+  - surfboard
