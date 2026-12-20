@@ -11,9 +11,9 @@ reads, and it changes the password; the modem offers nothing else to change.
   `Write` that prints it as a person reads it, so any command over the library prints
   the same; `ChangePassword`
   is the page's one write, after `CheckPassword`, the page's own rule; `Logout` ends the
-  session. `HTTPClient` is the client `Login` takes, with the modem's self-signed
-  certificate pinned by fingerprint, or accepted blind for the run that reads the
-  fingerprint off. Errors are sentinels: `ErrRefused`, `ErrLocked`, `ErrSessionLost`,
+  session. `HTTPClient` is the client `Login` takes, xhttp's, with the modem's
+  self-signed certificate pinned by fingerprint; there is none without. Errors are
+  sentinels: `ErrRefused`, `ErrLocked`, `ErrSessionLost`,
   `ErrPage`, `ErrPassword`, `ErrFingerprint`, `ErrURL`, `ErrStatus`.
 - `sb8200/sb8200test`: a modem for tests. A TLS server that logs in, serves the pages one
   modem served, with its serial and MAC addresses replaced, ends sessions, locks, and
@@ -65,14 +65,15 @@ reads, and it changes the password; the modem offers nothing else to change.
   are disabled and the reboot button is commented out of the markup. The module does
   not post to a form the page does not show. Link aggregation has a page and an apply
   button; it reboots the modem and was left alone as out of scope.
-- **The modem's cipher suite, added to Go's.** The modem does RSA key exchange and
-  nothing else, which Go dropped from its defaults for want of forward secrecy.
-  `HTTPClient` offers Go's default suites and `TLS_RSA_WITH_AES_256_GCM_SHA384`, the one
-  the modem was seen to take. Go's TLS ranks the suites itself, RSA key exchange below
-  every ECDHE one whatever order they are given in, so the weaker exchange is used only
-  with a server that has nothing better; a test against a server on Go's defaults checks
-  it. The test modem speaks only the modem's suite, so a client without it fails every
-  test.
+- **The modem's key exchange, from xhttp.** The modem does RSA key exchange and nothing
+  else, which Go dropped from its defaults for want of forward secrecy. `HTTPClient` is
+  xhttp's client at its `Obsolete` level, which adds that exchange with AES-GCM to Go's
+  defaults, `TLS_RSA_WITH_AES_256_GCM_SHA384`, the one the modem was seen to take, among
+  them, and which xhttp gives to a pinned server alone. Go's TLS ranks the suites itself,
+  RSA key exchange below every ECDHE one, so the weaker exchange is used only with a
+  server that has nothing better; a test against a server that has both checks it.
+  The test modem speaks only the modem's suite, so a client without it fails every test.
 - **The certificate is pinned.** The modem's certificate is self-signed and the system
-  roots refuse it. `fingerprint` reads it once; `ARRIS_TLS_FINGERPRINT` pins it from
-  then on; `--insecure` is for that first run and nothing else.
+  roots refuse it. `fingerprint` reads it once, through xhttp's
+  `UnverifiedFingerprint`; `ARRIS_TLS_FINGERPRINT` pins it from then on, and no run
+  reaches the modem without it.

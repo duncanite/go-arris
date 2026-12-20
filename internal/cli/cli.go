@@ -9,10 +9,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"time"
 
 	"github.com/alecthomas/kong"
+	"go.farcloser.world/xhttp"
 
 	"github.com/duncanite/go-arris/sb8200"
 )
@@ -40,10 +42,9 @@ var errVerify = errors.New("a login with the new password failed; try both passw
 type exitStatus int
 
 type rootCommand struct {
-	URL         string `default:"https://192.168.100.1"                                            env:"ARRIS_URL"                                                                      help:"The modem's page: scheme and host."`
-	Username    string `default:"admin"                                                            env:"ARRIS_USERNAME"                                                                 help:"The administrator account."`
-	Fingerprint string `env:"ARRIS_TLS_FINGERPRINT"                                                help:"SHA-256 of the modem's certificate, hex, pinned in place of the system roots."`
-	Insecure    bool   `help:"Accept any certificate; for the run that reads the fingerprint off."`
+	URL         string `default:"https://192.168.100.1" env:"ARRIS_URL"                                                                    help:"The modem's page: scheme and host."`
+	Username    string `default:"admin"                 env:"ARRIS_USERNAME"                                                               help:"The administrator account."`
+	Fingerprint string `env:"ARRIS_TLS_FINGERPRINT"     help:"SHA-256 of the modem's certificate, hex: the modem is reached pinned to it."`
 
 	Status         statusCommand      `cmd:"" help:"Print the startup procedure, the bonded channels and the modem's clock."`
 	Info           infoCommand        `cmd:"" help:"Print the product information: specification, versions, MAC, serial, uptime."`
@@ -120,7 +121,7 @@ func (root *rootCommand) login(ctx context.Context) (*sb8200.Session, error) {
 		return nil, fmt.Errorf("%w: %s is empty", sb8200.ErrRefused, passwordVar)
 	}
 
-	client, err := sb8200.HTTPClient(root.Fingerprint, root.Insecure, requestTimeout)
+	client, err := sb8200.HTTPClient(root.URL, root.Fingerprint, requestTimeout)
 	if err != nil {
 		return nil, err
 	}
@@ -211,11 +212,21 @@ func (*passwordCommand) Run(ctx context.Context, root *rootCommand) error {
 }
 
 // Run prints the fingerprint of the certificate the modem presents, for
-// ARRIS_TLS_FINGERPRINT.
+// ARRIS_TLS_FINGERPRINT. Nothing vouches for it: it is whatever answered
+// at the modem's address, which is why it is read on the modem's own
+// network.
 func (*fingerprintCommand) Run(ctx context.Context, root *rootCommand) error {
-	fingerprint, err := sb8200.PeerFingerprint(ctx, root.URL, requestTimeout)
+	base, err := url.Parse(root.URL)
+	if err != nil || base.Host == "" {
+		return fmt.Errorf("%w: %q", sb8200.ErrURL, root.URL)
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
+
+	fingerprint, err := xhttp.UnverifiedFingerprint(ctx, base.Host)
 	if err != nil {
-		return err
+		return fmt.Errorf("%s: %w", base.Host, err)
 	}
 
 	fmt.Fprintln(root.out, fingerprint)

@@ -1,14 +1,18 @@
 package sb8200_test
 
 import (
+	"crypto/sha256"
 	"crypto/tls"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"go.farcloser.world/xhttp"
 
 	"github.com/duncanite/go-arris/sb8200"
 	"github.com/duncanite/go-arris/sb8200/sb8200test"
@@ -19,7 +23,7 @@ const timeout = 5 * time.Second
 func client(t *testing.T, modem *sb8200test.Modem) *http.Client {
 	t.Helper()
 
-	httpClient, err := sb8200.HTTPClient(modem.Fingerprint(), false, timeout)
+	httpClient, err := sb8200.HTTPClient(modem.URL(), modem.Fingerprint(), timeout)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,13 +198,13 @@ func TestTheRefusals(t *testing.T) {
 		t.Fatalf("after a logout: %v", err)
 	}
 
-	pinned, err := sb8200.HTTPClient(strings.Repeat("0", 64), false, timeout)
+	pinned, err := sb8200.HTTPClient(modem.URL(), strings.Repeat("0", 64), timeout)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	_, err = sb8200.Login(t.Context(), pinned, modem.URL(), sb8200test.Username, modem.CurrentPassword())
-	if !errors.Is(err, sb8200.ErrFingerprint) {
+	if !errors.Is(err, xhttp.ErrPinMismatch) {
 		t.Fatalf("another certificate's fingerprint: %v", err)
 	}
 }
@@ -282,18 +286,25 @@ func TestThePasswordChange(t *testing.T) {
 }
 
 // TestTheBetterServer: the modem's RSA suite is offered, and a server
-// that has better is not given it: against one on Go's default suites
-// the exchange is an ECDHE one.
+// that has better is not given it: against one that has the modem's suite
+// and an ECDHE one, the exchange is the ECDHE one.
 func TestTheBetterServer(t *testing.T) {
 	t.Parallel()
 
 	server := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
-	server.TLS = &tls.Config{MinVersion: tls.VersionTLS12, MaxVersion: tls.VersionTLS12}
+	server.TLS = &tls.Config{
+		MinVersion: tls.VersionTLS12,
+		MaxVersion: tls.VersionTLS12,
+		// The modem's exchange first, and a better one beside it.
+		CipherSuites: []uint16{tls.TLS_RSA_WITH_AES_256_GCM_SHA384, tls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384},
+	}
 	server.StartTLS()
 
 	defer server.Close()
 
-	httpClient, err := sb8200.HTTPClient("", true, timeout)
+	sum := sha256.Sum256(server.Certificate().Raw)
+
+	httpClient, err := sb8200.HTTPClient(server.URL, hex.EncodeToString(sum[:]), timeout)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -311,27 +322,54 @@ func TestTheBetterServer(t *testing.T) {
 	_ = response.Body.Close()
 
 	if suite := tls.CipherSuiteName(response.TLS.CipherSuite); !strings.HasPrefix(suite, "TLS_ECDHE_") {
-		t.Fatalf("a server on Go's defaults negotiated %s", suite)
+		t.Fatalf("a server that has both negotiated %s", suite)
 	}
 }
 
-// TestTheClient: the fingerprint's forms, and insecure.
+// TestTheClient: the fingerprint's forms, and that there is no client
+// without one, nor one that reaches another host than the modem.
 func TestTheClient(t *testing.T) {
 	t.Parallel()
 
 	modem := sb8200test.New()
 	defer modem.Close()
 
-	if _, err := sb8200.HTTPClient("not hex", false, timeout); !errors.Is(err, sb8200.ErrFingerprint) {
-		t.Fatalf("bad fingerprint: %v", err)
+	for _, fingerprint := range []string{"", "not hex", "abcd"} {
+		_, err := sb8200.HTTPClient(modem.URL(), fingerprint, timeout)
+		if !errors.Is(err, sb8200.ErrFingerprint) {
+			t.Fatalf("fingerprint %q: %v, want ErrFingerprint", fingerprint, err)
+		}
 	}
 
-	insecure, err := sb8200.HTTPClient("", true, timeout)
+	// No host, and hosts a pin is not made of: the URL's fault, with a
+	// fingerprint that is one.
+	for _, baseURL := range []string{
+		"192.0.2.1", "https://192.0.2.1:", "https://192.0.2.1:0", "https://192.0.2.1:99999",
+		"https://modem.test.", "https://[fe80::1%25en0]", "https://mod\u00e9m.test",
+	} {
+		_, err := sb8200.HTTPClient(baseURL, modem.Fingerprint(), timeout)
+		if !errors.Is(err, sb8200.ErrURL) || errors.Is(err, sb8200.ErrFingerprint) {
+			t.Fatalf("URL %q: %v, want ErrURL and not ErrFingerprint", baseURL, err)
+		}
+	}
+
+	// Colons between the pairs, as openssl prints them.
+	var colons strings.Builder
+
+	for at, digit := range modem.Fingerprint() {
+		if at > 0 && at%2 == 0 {
+			colons.WriteByte(':')
+		}
+
+		colons.WriteRune(digit)
+	}
+
+	pinned, err := sb8200.HTTPClient(modem.URL(), colons.String(), timeout)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	session, err := sb8200.Login(t.Context(), insecure, modem.URL(), sb8200test.Username, sb8200test.Password)
+	session, err := sb8200.Login(t.Context(), pinned, modem.URL(), sb8200test.Username, sb8200test.Password)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -340,13 +378,15 @@ func TestTheClient(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	roots, err := sb8200.HTTPClient("", false, timeout)
+	// The modem's fingerprint, held by a client for another host.
+	elsewhere, err := sb8200.HTTPClient("https://192.0.2.1", modem.Fingerprint(), timeout)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := sb8200.Login(t.Context(), roots, modem.URL(), sb8200test.Username, sb8200test.Password); err == nil {
-		t.Fatal("the system roots accepted a self-signed certificate")
+	_, err = sb8200.Login(t.Context(), elsewhere, modem.URL(), sb8200test.Username, sb8200test.Password)
+	if !errors.Is(err, xhttp.ErrPinMismatch) {
+		t.Fatalf("a client pinned to another host: %v, want ErrPinMismatch", err)
 	}
 }
 
