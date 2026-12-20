@@ -70,9 +70,10 @@ var (
 	ErrStatus = errors.New("unexpected HTTP status")
 	// ErrURL: the modem's URL has no host.
 	ErrURL = errors.New("not a URL with a host")
-	// ErrFingerprint: the pinned fingerprint is not a SHA-256, or the
-	// modem's certificate is not the pinned one.
-	ErrFingerprint = errors.New("the certificate fingerprint does not match")
+	// ErrFingerprint: no fingerprint was given for the modem, or what was
+	// given is not a SHA-256. A modem that presents another certificate
+	// than the pinned one is the client's error, xhttp.ErrPinMismatch.
+	ErrFingerprint = errors.New("not a certificate fingerprint")
 )
 
 // Session is one login to the modem, until Logout or until the modem

@@ -10,11 +10,13 @@ golangci:
         rules:
           main:
             # What arris is built on: the house application toolkit for
-            # the command's process, the CLI framework, and the HTML
-            # parser the pages need, since the standard library has none.
-            # Everything else stays the baseline's $gostd.
+            # the command's process, the shared transport that pins the
+            # modem, the CLI framework, and the HTML parser the pages
+            # need, since the standard library has none. Everything else
+            # stays the baseline's $gostd.
             allow:
               - github.com/mycophonic/primordium
+              - go.farcloser.world/xhttp
               - github.com/alecthomas/kong
               - golang.org/x/net/html
       wrapcheck:
