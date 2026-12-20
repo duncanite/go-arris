@@ -1,9 +1,12 @@
 package sb8200
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"go.farcloser.world/xhttp"
@@ -23,6 +26,13 @@ func HTTPClient(baseURL, fingerprint string, timeout time.Duration) (*http.Clien
 	base, err := url.Parse(baseURL)
 	if err != nil || base.Host == "" {
 		return nil, fmt.Errorf("%w: %q", ErrURL, baseURL)
+	}
+
+	// The host on its own first, with a fingerprint that is one: xhttp has
+	// one sentinel for a host and for a fingerprint it does not take, and a
+	// URL it cannot pin is ErrURL here, not a fingerprint's fault.
+	if _, err = xhttp.NewPin(base.Host, strings.Repeat("0", hex.EncodedLen(sha256.Size))); err != nil {
+		return nil, fmt.Errorf("%w: %q: %w", ErrURL, baseURL, err)
 	}
 
 	if fingerprint == "" {

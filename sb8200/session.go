@@ -68,7 +68,7 @@ var (
 	ErrPassword = errors.New("the password does not meet the page's rule")
 	// ErrStatus: the modem answered with an HTTP status other than 200.
 	ErrStatus = errors.New("unexpected HTTP status")
-	// ErrURL: the modem's URL has no host.
+	// ErrURL: the modem's URL has no host, or one that cannot be pinned.
 	ErrURL = errors.New("not a URL with a host")
 	// ErrFingerprint: no fingerprint was given for the modem, or what was
 	// given is not a SHA-256. A modem that presents another certificate

@@ -71,7 +71,7 @@ reads, and it changes the password; the modem offers nothing else to change.
   defaults, `TLS_RSA_WITH_AES_256_GCM_SHA384`, the one the modem was seen to take, among
   them, and which xhttp gives to a pinned server alone. Go's TLS ranks the suites itself,
   RSA key exchange below every ECDHE one, so the weaker exchange is used only with a
-  server that has nothing better; a test against a server on Go's defaults checks it.
+  server that has nothing better; a test against a server that has both checks it.
   The test modem speaks only the modem's suite, so a client without it fails every test.
 - **The certificate is pinned.** The modem's certificate is self-signed and the system
   roots refuse it. `fingerprint` reads it once, through xhttp's

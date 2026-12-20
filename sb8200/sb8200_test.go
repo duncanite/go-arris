@@ -286,13 +286,18 @@ func TestThePasswordChange(t *testing.T) {
 }
 
 // TestTheBetterServer: the modem's RSA suite is offered, and a server
-// that has better is not given it: against one on Go's default suites
-// the exchange is an ECDHE one.
+// that has better is not given it: against one that has the modem's suite
+// and an ECDHE one, the exchange is the ECDHE one.
 func TestTheBetterServer(t *testing.T) {
 	t.Parallel()
 
 	server := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
-	server.TLS = &tls.Config{MinVersion: tls.VersionTLS12, MaxVersion: tls.VersionTLS12}
+	server.TLS = &tls.Config{
+		MinVersion: tls.VersionTLS12,
+		MaxVersion: tls.VersionTLS12,
+		// The modem's exchange first, and a better one beside it.
+		CipherSuites: []uint16{tls.TLS_RSA_WITH_AES_256_GCM_SHA384, tls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384},
+	}
 	server.StartTLS()
 
 	defer server.Close()
@@ -317,7 +322,7 @@ func TestTheBetterServer(t *testing.T) {
 	_ = response.Body.Close()
 
 	if suite := tls.CipherSuiteName(response.TLS.CipherSuite); !strings.HasPrefix(suite, "TLS_ECDHE_") {
-		t.Fatalf("a server on Go's defaults negotiated %s", suite)
+		t.Fatalf("a server that has both negotiated %s", suite)
 	}
 }
 
@@ -336,8 +341,16 @@ func TestTheClient(t *testing.T) {
 		}
 	}
 
-	if _, err := sb8200.HTTPClient("192.0.2.1", modem.Fingerprint(), timeout); !errors.Is(err, sb8200.ErrURL) {
-		t.Fatalf("a URL with no host: %v, want ErrURL", err)
+	// No host, and hosts a pin is not made of: the URL's fault, with a
+	// fingerprint that is one.
+	for _, baseURL := range []string{
+		"192.0.2.1", "https://192.0.2.1:", "https://192.0.2.1:0", "https://192.0.2.1:99999",
+		"https://modem.test.", "https://[fe80::1%25en0]", "https://mod\u00e9m.test",
+	} {
+		_, err := sb8200.HTTPClient(baseURL, modem.Fingerprint(), timeout)
+		if !errors.Is(err, sb8200.ErrURL) || errors.Is(err, sb8200.ErrFingerprint) {
+			t.Fatalf("URL %q: %v, want ErrURL and not ErrFingerprint", baseURL, err)
+		}
 	}
 
 	// Colons between the pairs, as openssl prints them.
